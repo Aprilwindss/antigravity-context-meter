@@ -371,12 +371,13 @@ function renderChart(turns) {
     return;
   }
 
-  const width = 600;
-  const height = 165;
-  const padLeft = 44;
-  const padRight = 10;
-  const padTop = 12;
-  const padBottom = 24;
+  const containerW = els.chartContainer.clientWidth || 600;
+  const width = Math.max(420, Math.min(1100, Math.round(containerW)));
+  const height = 180;
+  const padLeft = 48;
+  const padRight = 12;
+  const padTop = 14;
+  const padBottom = 26;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
