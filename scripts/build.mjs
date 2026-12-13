@@ -12,12 +12,14 @@ fs.mkdirSync(distDir, { recursive: true });
 
 // 1. Bundle MCP server into a single self-contained ESM file (dist/server.mjs)
 await esbuild.build({
+  absWorkingDir: rootDir,
   entryPoints: [path.join(rootDir, 'src', 'server.mjs')],
   outfile: path.join(distDir, 'server.mjs'),
   bundle: true,
   platform: 'node',
   target: 'node18',
   format: 'esm',
+  minify: true,
   banner: {
     js: `import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);`,
   },
@@ -25,16 +27,19 @@ await esbuild.build({
 
 // 1b. Bundle lifecycle hook script (dist/sync-hook.mjs)
 await esbuild.build({
+  absWorkingDir: rootDir,
   entryPoints: [path.join(rootDir, 'src', 'sync-hook.mjs')],
   outfile: path.join(distDir, 'sync-hook.mjs'),
   bundle: true,
   platform: 'node',
   target: 'node18',
   format: 'esm',
+  minify: true,
 });
 
 // 2. Bundle MCP App frontend JS and inline into a single self-contained HTML (dist/app.html)
 const appResult = await esbuild.build({
+  absWorkingDir: rootDir,
   entryPoints: [path.join(rootDir, 'src', 'app', 'main.js')],
   bundle: true,
   write: false,
@@ -45,12 +50,11 @@ const appResult = await esbuild.build({
 });
 
 const bundledJs = appResult.outputFiles[0].text;
-const templateHtml = fs.readFileSync(
-  path.join(rootDir, 'src', 'app', 'template.html'),
-  'utf8',
-);
+const templateHtml = fs
+  .readFileSync(path.join(rootDir, 'src', 'app', 'template.html'), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 const finalHtml = templateHtml.replace('/* __APP_BUNDLE__ */', () => bundledJs);
 fs.writeFileSync(path.join(distDir, 'app.html'), finalHtml, 'utf8');
 
-console.log('[build] Generated dist/server.mjs and dist/app.html');
+console.log('[build] Generated dist/server.mjs, dist/sync-hook.mjs, and dist/app.html');
