@@ -6,6 +6,8 @@
 
 > 仓库已内置自包含的 `dist/` 构建产物，终端用户**无需 `npm install`、无需本地编译**，只需本机安装 Node.js 18+ 即可一键安装即用。
 
+![Antigravity Context Meter Preview](./assets/preview.png)
+
 ---
 
 ## 一键安装（免编译即用）
