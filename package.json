@@ -1,0 +1,35 @@
+{
+  "name": "antigravity-context-meter",
+  "version": "0.3.0",
+  "description": "An official-spec Google Antigravity plugin & MCP App that visualizes per-conversation context consumption, live t/s token speed, sweet-spot runway, prompt cache efficiency, and tool attribution.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Aprilwindss <https://github.com/Aprilwindss>",
+  "homepage": "https://github.com/Aprilwindss/antigravity-context-meter",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aprilwindss/antigravity-context-meter.git"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "google-antigravity",
+    "mcp",
+    "mcp-app",
+    "context-window",
+    "token-usage"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:parser": "node scripts/test-parser.mjs",
+    "install:local": "node scripts/install-local.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.1",
+    "esbuild": "^0.25.0"
+  }
+}

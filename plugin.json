@@ -1,0 +1,18 @@
+{
+  "name": "context-meter",
+  "displayName": "Context Meter",
+  "version": "0.3.0",
+  "description": "Per-conversation Context Meter for Antigravity: live t/s token speed, sweet-spot marker, burn-rate runway, tool attribution breakdown, cache break diagnostics, sidebar-grouped searchable session drawer, and persistent preferences.",
+  "author": {
+    "name": "Aprilwindss",
+    "url": "https://github.com/Aprilwindss"
+  },
+  "homepage": "https://github.com/Aprilwindss/antigravity-context-meter",
+  "repository": "https://github.com/Aprilwindss/antigravity-context-meter",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show my current conversation's context consumption",
+    "Open the Context Meter dashboard in the side pane",
+    "Which tool calls used the most context tokens in this chat?"
+  ]
+}

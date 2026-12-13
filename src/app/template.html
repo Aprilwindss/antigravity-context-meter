@@ -1,0 +1,1120 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Context Meter</title>
+    <style>
+      :root {
+        --bg-primary: var(--color-background-primary, #ffffff);
+        --bg-secondary: var(--color-background-secondary, #f6f7f9);
+        --bg-tertiary: var(--color-background-tertiary, #eceff3);
+        --text-primary: var(--color-text-primary, #1a1d21);
+        --text-secondary: var(--color-text-secondary, #5f6672);
+        --text-tertiary: var(--color-text-tertiary, #8a929e);
+        --border-primary: var(--color-border-primary, #dde1e7);
+        --border-secondary: var(--color-border-secondary, #e8ebef);
+        --accent-info: var(--color-text-info, #2563eb);
+        --accent-success: var(--color-text-success, #16a34a);
+        --accent-warning: var(--color-text-warning, #d97706);
+        --accent-danger: var(--color-text-danger, #dc2626);
+        --bg-info: var(--color-background-info, rgba(37, 99, 235, 0.12));
+        --bg-success: var(--color-background-success, rgba(22, 163, 74, 0.12));
+        --bg-warning: var(--color-background-warning, rgba(217, 119, 6, 0.14));
+        --bg-danger: var(--color-background-danger, rgba(220, 38, 38, 0.14));
+        --font-main: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 10px 12px 16px;
+        background: var(--bg-primary);
+        color: var(--text-primary);
+        font-family: var(--font-main);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      .error-banner {
+        padding: 7px 10px;
+        margin-bottom: 10px;
+        border-radius: 8px;
+        background: var(--bg-danger);
+        color: var(--accent-danger);
+        font-size: 12px;
+      }
+
+      .card {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-secondary);
+        border-radius: 12px;
+        padding: 11px 13px;
+        margin-bottom: 10px;
+      }
+
+      /* Compact persistent header card */
+      .compact-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 9px;
+      }
+
+      .session-controls {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      .session-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        max-width: 100%;
+        padding: 3px 9px;
+        border-radius: 999px;
+        border: 1px solid var(--border-primary);
+        background: var(--bg-primary);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        overflow: hidden;
+      }
+
+      .session-pill:hover {
+        background: var(--bg-tertiary);
+      }
+
+      .session-pill.locked {
+        border-color: rgba(14, 165, 233, 0.5);
+      }
+
+      .session-pill-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .caret {
+        font-size: 10px;
+        color: var(--text-tertiary);
+        flex-shrink: 0;
+      }
+
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        border: 1px solid var(--border-primary);
+        background: var(--bg-primary);
+        color: var(--text-secondary);
+        font-size: 11px;
+        cursor: pointer;
+        flex-shrink: 0;
+        padding: 0;
+      }
+
+      .icon-btn:hover {
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
+      }
+
+      .icon-btn.locked {
+        border-color: rgba(14, 165, 233, 0.5);
+        background: var(--bg-info);
+        color: var(--accent-info);
+      }
+
+      .live-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent-success);
+        flex-shrink: 0;
+      }
+
+      .live-dot.paused {
+        background: var(--text-tertiary);
+      }
+
+      .live-dot.pulsing {
+        box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55);
+        animation: pulse 2s infinite;
+      }
+
+      @keyframes pulse {
+        0% {
+          box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.45);
+        }
+        70% {
+          box-shadow: 0 0 0 5px rgba(22, 163, 74, 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+        }
+      }
+
+      /* Custom session switcher drawer (mirrors Antigravity left sidebar) */
+      .switcher-drawer {
+        margin-bottom: 10px;
+        padding: 8px 8px 6px;
+        border-radius: 10px;
+        background: var(--bg-primary);
+        border: 1px solid var(--border-primary);
+      }
+
+      .switcher-search-wrap {
+        position: relative;
+        margin-bottom: 6px;
+      }
+
+      .switcher-search {
+        width: 100%;
+        padding: 5px 24px 5px 9px;
+        border-radius: 7px;
+        border: 1px solid var(--border-primary);
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 11.5px;
+        outline: none;
+      }
+
+      .switcher-search:focus {
+        border-color: var(--accent-info);
+        background: var(--bg-primary);
+      }
+
+      .switcher-search-clear {
+        position: absolute;
+        right: 5px;
+        top: 50%;
+        transform: translateY(-50%);
+        border: none;
+        background: transparent;
+        color: var(--text-tertiary);
+        cursor: pointer;
+        font-size: 12px;
+        padding: 0 4px;
+      }
+
+      .switcher-search-clear:hover {
+        color: var(--text-primary);
+      }
+
+      .switcher-scroll {
+        max-height: 270px;
+        overflow-y: auto;
+      }
+
+      .sidebar-section-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 6px 3px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text-tertiary);
+        user-select: none;
+      }
+
+      .sidebar-group + .sidebar-section-header {
+        margin-top: 8px;
+      }
+
+      .project-row-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        padding: 4px 6px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-secondary);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .project-row-btn:hover {
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+      }
+
+      .project-row-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+      }
+
+      .project-chevron {
+        font-size: 9px;
+        width: 10px;
+        color: var(--text-tertiary);
+        flex-shrink: 0;
+      }
+
+      .project-count {
+        font-size: 10.5px;
+        color: var(--text-tertiary);
+      }
+
+      .folder-icon {
+        width: 14px;
+        height: 14px;
+        flex-shrink: 0;
+        color: var(--text-tertiary);
+      }
+
+      .project-children {
+        padding-left: 14px;
+      }
+
+      .switcher-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        text-align: left;
+        padding: 6px 9px;
+        margin: 1px 0;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .switcher-item:hover {
+        background: var(--bg-secondary);
+      }
+
+      .switcher-item.active {
+        background: var(--bg-tertiary);
+        border-color: var(--border-primary);
+        font-weight: 550;
+      }
+
+      .switcher-item-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1 1 auto;
+      }
+
+      .switcher-item-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .switcher-usage-tag {
+        font-size: 10.5px;
+        color: var(--text-tertiary);
+        background: var(--bg-secondary);
+        padding: 1px 5px;
+        border-radius: 999px;
+      }
+
+      .switcher-item.active .switcher-usage-tag {
+        background: var(--bg-primary);
+        color: var(--text-secondary);
+      }
+
+      .switcher-time {
+        font-size: 11px;
+        color: var(--text-tertiary);
+        min-width: 24px;
+        text-align: right;
+      }
+
+      .switcher-footer {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-secondary);
+      }
+
+      .switcher-follow-btn {
+        font-size: 11.5px;
+        color: var(--text-secondary);
+      }
+
+      .toggle-btn {
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 550;
+        color: var(--text-secondary);
+        background: var(--bg-primary);
+        border: 1px solid var(--border-primary);
+        border-radius: 999px;
+        padding: 3px 9px;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .toggle-btn:hover {
+        color: var(--text-primary);
+        background: var(--bg-tertiary);
+      }
+
+      .gauge-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 7px;
+      }
+
+      .gauge-numbers {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .percent-big {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .ratio-text {
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .gauge-badges {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--bg-tertiary);
+        color: var(--text-secondary);
+        font-size: 10.5px;
+        font-weight: 500;
+        max-width: 150px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .badge {
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+
+      .badge-healthy {
+        background: var(--bg-success);
+        color: var(--accent-success);
+      }
+
+      .badge-moderate {
+        background: var(--bg-info);
+        color: var(--accent-info);
+      }
+
+      .badge-sweetspot,
+      .badge-high {
+        background: var(--bg-warning);
+        color: var(--accent-warning);
+      }
+
+      .badge-critical {
+        background: var(--bg-danger);
+        color: var(--accent-danger);
+      }
+
+      .speed-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--bg-info);
+        color: var(--accent-info);
+        font-size: 10.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .progress-wrap {
+        position: relative;
+        width: 100%;
+      }
+
+      .progress-track {
+        width: 100%;
+        height: 9px;
+        border-radius: 999px;
+        background: var(--bg-tertiary);
+        overflow: hidden;
+        display: flex;
+      }
+
+      .bar-cached {
+        height: 100%;
+        background: #0ea5e9;
+        transition: width 0.25s ease;
+      }
+
+      .bar-uncached {
+        height: 100%;
+        background: #6366f1;
+        transition: width 0.25s ease;
+      }
+
+      .sweetspot-marker {
+        position: absolute;
+        top: -2px;
+        bottom: -2px;
+        width: 2px;
+        background: var(--accent-warning);
+        border-radius: 1px;
+        pointer-events: auto;
+        cursor: help;
+        opacity: 0.9;
+      }
+
+      .mini-stats {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 12px;
+        margin-top: 8px;
+        font-size: 11.5px;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .mini-stats strong {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .compact-alert {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 8px;
+        padding: 6px 9px;
+        border-radius: 8px;
+        font-size: 11.5px;
+        background: var(--bg-warning);
+        color: var(--accent-warning);
+      }
+
+      .compact-alert.critical {
+        background: var(--bg-danger);
+        color: var(--accent-danger);
+      }
+
+      .compact-alert-btn {
+        flex-shrink: 0;
+        padding: 2px 8px;
+        border-radius: 6px;
+        border: 1px solid currentColor;
+        background: transparent;
+        color: inherit;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .compact-alert-btn:hover {
+        opacity: 0.8;
+      }
+
+      .compact-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border-secondary);
+        font-size: 11px;
+        color: var(--text-tertiary);
+      }
+
+      .action-left,
+      .action-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 2px;
+        margin-right: 3px;
+        vertical-align: middle;
+      }
+
+      .dot-cached {
+        background: #0ea5e9;
+      }
+
+      .dot-uncached {
+        background: #6366f1;
+      }
+
+      select,
+      button.ctrl-btn {
+        font-family: inherit;
+        font-size: 11.5px;
+        color: var(--text-primary);
+        background: var(--bg-primary);
+        border: 1px solid var(--border-primary);
+        border-radius: 6px;
+        padding: 3px 8px;
+        outline: none;
+      }
+
+      button.ctrl-btn {
+        cursor: pointer;
+        font-weight: 500;
+      }
+
+      button.ctrl-btn:hover:not(:disabled) {
+        background: var(--bg-tertiary);
+      }
+
+      button.ctrl-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .auto-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11.5px;
+        color: var(--text-secondary);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      /* Expanded detail sections */
+      .detail-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .setting-group {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        font-size: 11.5px;
+        color: var(--text-secondary);
+      }
+
+      .setting-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .kpi-card {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-secondary);
+        border-radius: 10px;
+        padding: 9px 11px;
+      }
+
+      .kpi-label {
+        font-size: 11px;
+        color: var(--text-secondary);
+        margin-bottom: 3px;
+      }
+
+      .kpi-val {
+        font-size: 17px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kpi-sub {
+        font-size: 11px;
+        color: var(--text-tertiary);
+        margin-top: 2px;
+      }
+
+      .section-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        margin: 0 0 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      /* Tool attribution bars */
+      .attr-list {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .attr-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .attr-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11.5px;
+        gap: 8px;
+      }
+
+      .attr-meta {
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+      }
+
+      .attr-track {
+        width: 100%;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--bg-tertiary);
+        overflow: hidden;
+      }
+
+      .attr-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #0ea5e9, #6366f1);
+      }
+
+      .chart-wrap {
+        position: relative;
+        width: 100%;
+      }
+
+      .chart-svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+
+      .chart-grid {
+        stroke: var(--border-secondary);
+        stroke-width: 1;
+        stroke-dasharray: 3 3;
+      }
+
+      .chart-axis-text {
+        fill: var(--text-tertiary);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bar-cached-fill {
+        fill: #0ea5e9;
+      }
+
+      .bar-uncached-fill {
+        fill: #6366f1;
+      }
+
+      .chart-bar-group:hover .bar-cached-fill,
+      .chart-bar-group:hover .bar-uncached-fill {
+        opacity: 0.82;
+      }
+
+      .chart-tooltip {
+        position: absolute;
+        z-index: 20;
+        pointer-events: none;
+        min-width: 165px;
+        background: var(--bg-primary);
+        border: 1px solid var(--border-primary);
+        border-radius: 8px;
+        padding: 8px 10px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+        font-size: 11px;
+      }
+
+      .tt-title {
+        font-weight: 650;
+        margin-bottom: 4px;
+        color: var(--text-primary);
+      }
+
+      .tt-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11.5px;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 5px 6px;
+        border-bottom: 1px solid var(--border-secondary);
+      }
+
+      th {
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      td.num,
+      th.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .spike-delta {
+        color: var(--accent-warning);
+        font-weight: 600;
+      }
+
+      .break-badge {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: var(--bg-danger);
+        color: var(--accent-danger);
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+
+      .ok-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: var(--bg-success);
+        color: var(--accent-success);
+        font-size: 11.5px;
+      }
+
+      .tool-pill {
+        display: inline-block;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 10.5px;
+      }
+
+      .muted,
+      .muted-center {
+        color: var(--text-tertiary);
+        font-size: 11.5px;
+      }
+
+      .muted-center {
+        text-align: center;
+        padding: 14px 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="error-banner" class="error-banner" hidden></div>
+
+    <div id="empty-state" class="card muted-center" hidden>
+      未检测到本地 Antigravity 会话日志，请先在对话中发送消息后点击刷新。
+    </div>
+
+    <main id="main-content">
+      <!-- Compact Persistent Bar (Always Visible) -->
+      <section class="card">
+        <div class="compact-top">
+          <div class="session-controls">
+            <button
+              id="session-pill"
+              type="button"
+              class="session-pill"
+              title="点击展开并切换本地会话"
+            >
+              <span id="live-dot" class="live-dot pulsing"></span>
+              <span id="session-title" class="session-pill-text">加载会话中…</span>
+              <span class="caret">▾</span>
+            </button>
+            <button
+              id="lock-btn"
+              type="button"
+              class="icon-btn"
+              title="切换锁定当前会话 / 自动跟随最新活跃会话"
+            >
+              🔄
+            </button>
+          </div>
+          <button id="expand-btn" type="button" class="toggle-btn">展开明细 ▾</button>
+        </div>
+
+        <!-- Inline Custom Session Switcher (Mirrors Antigravity left sidebar) -->
+        <div id="switcher-drawer" class="switcher-drawer" hidden>
+          <div class="switcher-search-wrap">
+            <input
+              id="switcher-search"
+              type="text"
+              class="switcher-search"
+              placeholder="搜索会话标题或项目名…"
+              autocomplete="off"
+            />
+            <button id="switcher-search-clear" type="button" class="switcher-search-clear" hidden title="清除搜索">
+              ×
+            </button>
+          </div>
+          <div id="switcher-list" class="switcher-scroll"></div>
+        </div>
+
+        <div class="gauge-row">
+          <div class="gauge-numbers">
+            <span id="percent-value" class="percent-big">0.0%</span>
+            <span id="ratio-text" class="ratio-text">0 / 1.0M</span>
+          </div>
+          <div class="gauge-badges">
+            <span id="speed-pill" class="speed-pill" hidden>⚡ — t/s</span>
+            <span id="model-chip" class="chip">—</span>
+            <span id="status-badge" class="badge badge-healthy">Healthy</span>
+          </div>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-track">
+            <div id="bar-cached" class="bar-cached" style="width: 0%"></div>
+            <div id="bar-uncached" class="bar-uncached" style="width: 0%"></div>
+          </div>
+          <div id="sweetspot-marker" class="sweetspot-marker" hidden></div>
+        </div>
+
+        <div class="mini-stats">
+          <span><i class="dot dot-cached"></i>缓存 <strong id="mini-cache">—</strong></span>
+          <span id="mini-burn-wrap" hidden>增速 <strong id="mini-burn">—</strong></span>
+          <span id="mini-runway-wrap" hidden><span id="mini-runway-label">续航</span> <strong id="mini-runway">—</strong></span>
+          <span>轮次 <strong id="mini-turns">—</strong></span>
+          <span>输出 <strong id="mini-output">—</strong></span>
+        </div>
+
+        <div id="compact-alert" class="compact-alert" hidden>
+          <span id="compact-alert-text"></span>
+          <button id="copy-compact-btn" type="button" class="compact-alert-btn">复制 /compact</button>
+        </div>
+
+        <div class="compact-actions">
+          <div class="action-left">
+            <label class="auto-label" title="每 3 秒自动同步当前会话上下文">
+              <input id="auto-toggle" type="checkbox" checked />
+              <span>实时 3s</span>
+            </label>
+            <button id="refresh-btn" type="button" class="ctrl-btn">刷新</button>
+            <button id="export-btn" type="button" class="ctrl-btn" title="复制当前会话 Markdown 统计报告">
+              导出
+            </button>
+          </div>
+          <div class="action-right">
+            <span id="mode-hint"></span>
+            <span id="updated-at">—</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Expanded Details (Toggled on demand) -->
+      <div id="details-panel" hidden>
+        <div class="detail-controls">
+          <div class="setting-group">
+            <label class="setting-item" title="达到甜点区后提示是否运行 /compact（偏好会自动保存）">
+              <span>甜点区</span>
+              <select id="sweetspot-select">
+                <option value="128000">128K</option>
+                <option value="200000" selected>200K</option>
+                <option value="300000">300K</option>
+                <option value="500000">500K</option>
+                <option value="0">关闭</option>
+              </select>
+            </label>
+            <label class="setting-item" title="模型上下文窗口上限（偏好会自动保存）">
+              <span>窗口</span>
+              <select id="limit-select">
+                <option value="0">自动</option>
+                <option value="128000">128K</option>
+                <option value="200000">200K</option>
+                <option value="1000000">1M</option>
+                <option value="2000000">2M</option>
+              </select>
+            </label>
+          </div>
+          <button id="switch-conv-btn" type="button" class="ctrl-btn">切换会话 ▾</button>
+        </div>
+
+        <section class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">当前上下文</div>
+            <div id="kpi-current" class="kpi-val">—</div>
+            <div id="kpi-remaining" class="kpi-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">缓存命中率</div>
+            <div id="kpi-cache-latest" class="kpi-val">—</div>
+            <div id="kpi-cache-saved" class="kpi-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">近期增速</div>
+            <div id="kpi-burn" class="kpi-val">—</div>
+            <div id="kpi-runway" class="kpi-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">生成速率</div>
+            <div id="kpi-speed" class="kpi-val">—</div>
+            <div id="kpi-speed-sub" class="kpi-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">累计 Output</div>
+            <div id="kpi-total-output" class="kpi-val">—</div>
+            <div id="kpi-turns" class="kpi-sub">—</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">
+            <span>每轮 Context 增长趋势</span>
+            <span class="muted">悬停查看详情</span>
+          </div>
+          <div class="chart-wrap">
+            <div id="chart-container"></div>
+            <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">
+            <span>按工具聚合的上下文占比（Tool Attribution）</span>
+            <span class="muted">谁吃掉了最多 Context</span>
+          </div>
+          <div id="attribution-list" class="attr-list"></div>
+          <div id="attribution-empty" class="muted-center" hidden>暂无工具增量统计。</div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">
+            <span>最大单轮增量（Top Spikes）</span>
+            <span class="muted">单次突增 Top 5</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>轮次</th>
+                <th class="num">新增</th>
+                <th class="num">总 Context</th>
+                <th>触发来源</th>
+              </tr>
+            </thead>
+            <tbody id="spikes-body"></tbody>
+          </table>
+          <div id="spikes-empty" class="muted-center" hidden>
+            轮次较少，暂无明显的上下文突增记录。
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">
+            <span>模型消耗拆分 & 缓存失效诊断</span>
+            <span id="model-count-hint" class="muted"></span>
+          </div>
+          <table id="models-table">
+            <thead>
+              <tr>
+                <th>模型</th>
+                <th class="num">轮次</th>
+                <th class="num">均速</th>
+                <th class="num">缓存命中</th>
+                <th class="num">Output</th>
+              </tr>
+            </thead>
+            <tbody id="models-body"></tbody>
+          </table>
+          <div style="margin-top: 10px">
+            <div id="cache-breaks-ok" class="ok-pill" hidden>✓ 本会话 Prompt Cache 稳定，未检测到明显缓存断裂</div>
+            <table id="cache-breaks-table" hidden>
+              <thead>
+                <tr>
+                  <th>断裂轮次</th>
+                  <th class="num">命中变化</th>
+                  <th>可能原因</th>
+                </tr>
+              </thead>
+              <tbody id="cache-breaks-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module">
+      /* __APP_BUNDLE__ */
+    </script>
+  </body>
+</html>
