@@ -1,34 +1,17 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import {
+  getAppDataDir,
+  getConfigDir,
+  getPluginDataDir,
+  inferProjectFromTranscriptText,
+  loadProjectsCatalog,
+} from './projects.mjs';
 
-/**
- * Resolve Antigravity's app data directory (~/.gemini/antigravity by default).
- */
-export function getAppDataDir() {
-  if (process.env.ANTIGRAVITY_DATA_DIR) {
-    return process.env.ANTIGRAVITY_DATA_DIR;
-  }
-  return path.join(os.homedir(), '.gemini', 'antigravity');
-}
-
-export function getConfigDir() {
-  if (process.env.ANTIGRAVITY_CONFIG_DIR) {
-    return process.env.ANTIGRAVITY_CONFIG_DIR;
-  }
-  return path.join(os.homedir(), '.gemini', 'config');
-}
+export { getAppDataDir, getConfigDir, getPluginDataDir };
 
 export function getBrainDir() {
   return path.join(getAppDataDir(), 'brain');
-}
-
-export function getPluginDataDir() {
-  return (
-    process.env.CONTEXT_METER_DATA_DIR ||
-    process.env.PLUGIN_DATA ||
-    path.join(getAppDataDir(), 'plugin_data', 'context-meter')
-  );
 }
 
 /**
@@ -72,36 +55,11 @@ function getTranscriptPath(conversationId) {
  * Load project ID -> project display name from ~/.gemini/config/projects/*.json.
  */
 export function loadProjectNameMap() {
+  const catalog = loadProjectsCatalog();
   const map = new Map();
-  const projectsDir = path.join(getConfigDir(), 'projects');
-  if (!fs.existsSync(projectsDir)) return map;
-
-  let entries = [];
-  try {
-    entries = fs.readdirSync(projectsDir, { withFileTypes: true });
-  } catch {
-    return map;
+  for (const [id, info] of catalog.byId.entries()) {
+    map.set(id, info.name);
   }
-
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
-    try {
-      const raw = fs.readFileSync(path.join(projectsDir, entry.name), 'utf8');
-      const obj = JSON.parse(raw);
-      if (obj?.id) {
-        let name = obj.name;
-        if (!name && Array.isArray(obj.projectResources?.resources)) {
-          const uri = obj.projectResources.resources[0]?.folderUri || '';
-          const decoded = decodeURIComponent(uri);
-          name = decoded.split(/[\\/]/).filter(Boolean).pop() || '';
-        }
-        map.set(obj.id, name || obj.id.slice(0, 8));
-      }
-    } catch {
-      // Ignore malformed project JSON
-    }
-  }
-
   return map;
 }
 
@@ -122,6 +80,8 @@ function loadCachedSidebarMetadata() {
         title: (entry.title || entry.summary || '').trim(),
         summary: (entry.summary || '').trim(),
         projectId: entry.projectId || null,
+        projectResolved: Boolean(entry.projectResolved || entry.projectId),
+        hasOfficialTitle: Boolean(entry.hasOfficialTitle || entry.title),
         updateTime: entry.updateTime || null,
         runState: entry.runState || null,
       });
@@ -181,6 +141,8 @@ export async function fetchConversationMetadataMap(pageSize = 50) {
         title: title || summary || '',
         summary,
         projectId,
+        projectResolved: true,
+        hasOfficialTitle: Boolean(title || summary),
         updateTime: c.state?.updateTime || c.metadata?.createTime || null,
         runState: c.state?.runState || null,
       });
@@ -263,9 +225,9 @@ export async function listRecentConversations(limit = 30) {
     };
   }
 
-  const [{ map: metaMap, source: metadataSource }, projectMap] = await Promise.all([
+  const [{ map: metaMap, source: metadataSource }, projectsCatalog] = await Promise.all([
     fetchConversationMetadataMap(Math.max(limit, 50)),
-    Promise.resolve(loadProjectNameMap()),
+    Promise.resolve(loadProjectsCatalog()),
   ]);
 
   const candidates = [];
@@ -292,15 +254,40 @@ export async function listRecentConversations(limit = 30) {
   candidates.sort((a, b) => b.sortMs - a.sortMs);
   const sliced = candidates.slice(0, Math.max(1, limit));
 
+  let missingOfficialTitleCount = 0;
   const list = sliced.map((item) => {
-    const quick = parseTranscriptFile(item.transcriptPath, item.id, item.updatedAt);
-    const projectId = item.meta?.projectId || null;
-    const projectName = projectId ? projectMap.get(projectId) || projectId.slice(0, 8) : null;
+    const quick = parseTranscriptFile(
+      item.transcriptPath,
+      item.id,
+      item.updatedAt,
+      undefined,
+      200_000,
+      projectsCatalog,
+    );
+
+    let projectId = item.meta?.projectId || null;
+    let projectName = projectId
+      ? projectsCatalog.byId.get(projectId)?.name || projectId.slice(0, 8)
+      : null;
+
+    // Zero-config fallback: if this conversation wasn't explicitly resolved by
+    // ConversationService or a project hook, infer its project from transcript paths.
+    if (!projectId && !item.meta?.projectResolved && quick.inferredProject) {
+      projectId = quick.inferredProject.projectId;
+      projectName = quick.inferredProject.projectName;
+    }
+
+    const hasOfficialTitle = Boolean(item.meta?.hasOfficialTitle && item.meta?.title);
+    if (!hasOfficialTitle) {
+      missingOfficialTitleCount += 1;
+    }
+
     const displayTitle = item.meta?.title || quick.title || item.id.slice(0, 8);
 
     return {
       id: item.id,
       title: displayTitle,
+      hasOfficialTitle,
       projectId,
       projectName,
       updatedAt: item.updatedAt,
@@ -317,6 +304,7 @@ export async function listRecentConversations(limit = 30) {
     list,
     grouped: groupConversationsForSidebar(list),
     metadataSource,
+    hasUncachedTitles: missingOfficialTitleCount > 0,
   };
 }
 
@@ -329,6 +317,7 @@ export function parseTranscriptFile(
   updatedAtIso,
   contextLimitOverride,
   sweetSpotTokens = 200_000,
+  projectsCatalog = null,
 ) {
   let raw = '';
   try {
@@ -341,6 +330,10 @@ export function parseTranscriptFile(
       transcriptPath,
     };
   }
+
+  const inferredProject = projectsCatalog
+    ? inferProjectFromTranscriptText(raw, projectsCatalog)
+    : null;
 
   const lines = raw.split(/\r?\n/);
   const parsedEntries = [];
@@ -727,6 +720,7 @@ export function parseTranscriptFile(
     toolAttribution,
     modelBreakdown,
     cacheBreaks: cacheBreaks.slice(-5).reverse(),
+    inferredProject,
     turns,
     topSpikes,
   };
@@ -785,12 +779,14 @@ export async function getContextUsage({
     // ignore
   }
 
+  const projectsCatalog = loadProjectsCatalog();
   const usage = parseTranscriptFile(
     transcriptPath,
     targetId,
     updatedAtIso,
     contextLimit,
     sweetSpotTokens,
+    projectsCatalog,
   );
 
   // Enrich active conversation with exact sidebar title and project info
@@ -798,17 +794,22 @@ export async function getContextUsage({
   if (!matchedMeta) {
     const { map: metaMap } = await fetchConversationMetadataMap(50);
     const meta = metaMap.get(targetId);
-    if (meta) {
-      const projectMap = loadProjectNameMap();
-      matchedMeta = {
-        title: meta.title,
-        projectId: meta.projectId,
-        projectName: meta.projectId
-          ? projectMap.get(meta.projectId) || meta.projectId.slice(0, 8)
-          : null,
-        updatedAt: meta.updateTime || updatedAtIso,
-      };
+    let projectId = meta?.projectId || null;
+    let projectName = projectId
+      ? projectsCatalog.byId.get(projectId)?.name || projectId.slice(0, 8)
+      : null;
+
+    if (!projectId && !meta?.projectResolved && usage.inferredProject) {
+      projectId = usage.inferredProject.projectId;
+      projectName = usage.inferredProject.projectName;
     }
+
+    matchedMeta = {
+      title: meta?.title || '',
+      projectId,
+      projectName,
+      updatedAt: meta?.updateTime || updatedAtIso,
+    };
   }
 
   return {
@@ -820,6 +821,7 @@ export async function getContextUsage({
     bindingMode,
     viewMode,
     metadataSource: recentPack?.metadataSource || null,
+    hasUncachedTitles: recentPack ? Boolean(recentPack.hasUncachedTitles) : false,
     recentConversations: recentPack ? recentPack.list : null,
     groupedConversations: recentPack ? recentPack.grouped : null,
   };

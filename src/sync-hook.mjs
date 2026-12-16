@@ -1,59 +1,10 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-
-function getAppDataDir() {
-  return process.env.ANTIGRAVITY_DATA_DIR || path.join(os.homedir(), '.gemini', 'antigravity');
-}
-
-function getConfigDir() {
-  return process.env.ANTIGRAVITY_CONFIG_DIR || path.join(os.homedir(), '.gemini', 'config');
-}
-
-function getPluginDataDir() {
-  return (
-    process.env.PLUGIN_DATA ||
-    process.env.CONTEXT_METER_DATA_DIR ||
-    path.join(getAppDataDir(), 'plugin_data', 'context-meter')
-  );
-}
-
-function normalizePath(p = '') {
-  return String(p)
-    .replace(/^file:\/\/\//i, '')
-    .replace(/%3A/gi, ':')
-    .replace(/\\/g, '/')
-    .replace(/\/+$/, '')
-    .toLowerCase();
-}
-
-function loadProjectsByFolder() {
-  const byFolder = new Map();
-  const projectsDir = path.join(getConfigDir(), 'projects');
-  if (!fs.existsSync(projectsDir)) return byFolder;
-  try {
-    for (const entry of fs.readdirSync(projectsDir, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
-      try {
-        const obj = JSON.parse(fs.readFileSync(path.join(projectsDir, entry.name), 'utf8'));
-        const resources = obj?.projectResources?.resources || [];
-        for (const r of resources) {
-          if (r?.folderUri && obj.id) {
-            byFolder.set(normalizePath(decodeURIComponent(r.folderUri)), {
-              id: obj.id,
-              name: obj.name || obj.id.slice(0, 8),
-            });
-          }
-        }
-      } catch {
-        // ignore malformed project file
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return byFolder;
-}
+import {
+  getPluginDataDir,
+  loadProjectsCatalog,
+  matchWorkspacePathToProject,
+} from './projects.mjs';
 
 async function readStdinJson(timeoutMs = 200) {
   if (process.stdin.isTTY) return null;
@@ -162,10 +113,12 @@ async function main() {
   }
 
   let updated = false;
+  let syncedViaService = false;
 
   // 1. Primary: sync full sidebar metadata from documented ConversationService API
   const liveList = await fetchFromConversationService();
   if (Array.isArray(liveList)) {
+    syncedViaService = true;
     for (const c of liveList) {
       if (!c?.id) continue;
       const rawProjectId = c.metadata?.projectId || '';
@@ -178,32 +131,47 @@ async function main() {
         title: title || summary || existing[c.id]?.title || '',
         summary: summary || existing[c.id]?.summary || '',
         projectId,
-        updateTime: c.state?.updateTime || c.metadata?.createTime || existing[c.id]?.updateTime || null,
+        projectResolved: true,
+        hasOfficialTitle: Boolean(title || summary),
+        updateTime:
+          c.state?.updateTime || c.metadata?.createTime || existing[c.id]?.updateTime || null,
         runState: c.state?.runState || null,
       };
     }
     updated = true;
   }
 
-  // 2. Fallback: enrich current conversation from hook stdin payload if available
+  // 2. Fallback: enrich current conversation from hook stdin payload (workspacePaths / cwd)
   if (payload?.conversationId) {
     const cid = payload.conversationId;
     const prev = existing[cid] || { id: cid };
     let projectId = prev.projectId ?? null;
-    if (!projectId && Array.isArray(payload.workspacePaths) && payload.workspacePaths.length > 0) {
-      const byFolder = loadProjectsByFolder();
-      for (const wp of payload.workspacePaths) {
-        const hit = byFolder.get(normalizePath(wp));
+    let projectResolved = Boolean(prev.projectResolved);
+
+    if (!projectId) {
+      const catalog = loadProjectsCatalog();
+      const candidatePaths = [];
+      if (Array.isArray(payload.workspacePaths)) {
+        candidatePaths.push(...payload.workspacePaths);
+      }
+      if (typeof payload.cwd === 'string' && payload.cwd) {
+        candidatePaths.push(payload.cwd);
+      }
+      for (const wp of candidatePaths) {
+        const hit = matchWorkspacePathToProject(wp, catalog);
         if (hit) {
-          projectId = hit.id;
+          projectId = hit.projectId;
+          projectResolved = true;
           break;
         }
       }
     }
+
     existing[cid] = {
       ...prev,
       id: cid,
       projectId,
+      projectResolved,
       updateTime: new Date().toISOString(),
     };
     updated = true;
@@ -218,6 +186,7 @@ async function main() {
         JSON.stringify(
           {
             syncedAt: new Date().toISOString(),
+            syncedViaService,
             conversations: existing,
           },
           null,
@@ -233,7 +202,7 @@ async function main() {
 
   if (isManual) {
     console.log(
-      `[sync-hook] Synced ${Object.keys(existing).length} conversations to ${cachePath}`,
+      `[sync-hook] Synced ${Object.keys(existing).length} conversations (viaService=${syncedViaService}) to ${cachePath}`,
     );
   } else {
     // Emit empty valid protojson object per Antigravity hooks contract

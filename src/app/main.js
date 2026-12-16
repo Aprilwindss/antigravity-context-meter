@@ -9,6 +9,8 @@ const app = new App({ name: 'Context Meter', version: '0.3.0' }, {});
 let currentData = null;
 let recentConversationsCache = [];
 let groupedConversationsCache = { projects: [], conversations: [] };
+let hasUncachedTitles = false;
+let canSendMessage = false;
 let lockedConversationId = '';
 let isLocked = false;
 let isExpanded = false;
@@ -353,12 +355,22 @@ function renderSwitcherList(grouped, fallbackList, activeId) {
   }
 
   const followActiveClass = !isLocked ? 'active' : '';
+  const syncRow =
+    hasUncachedTitles && canSendMessage
+      ? `
+        <button type="button" class="switcher-item switcher-follow-btn" data-action="sync-titles" title="调用当前会话的 Agent 通过官方 ConversationService 拉取精确侧边栏标题与项目归属">
+          <span class="switcher-item-title">✨ 同步官方侧边栏标题</span>
+          <span class="switcher-time">一键</span>
+        </button>
+      `
+      : '';
   html += `
     <div class="switcher-footer">
       <button type="button" class="switcher-item switcher-follow-btn ${followActiveClass}" data-action="follow">
         <span class="switcher-item-title">🔄 自动跟随最新活跃会话</span>
         <span class="switcher-time">${!isLocked ? '当前' : ''}</span>
       </button>
+      ${syncRow}
     </div>
   `;
 
@@ -612,6 +624,9 @@ function render(data, { fromToolPush = false } = {}) {
     }
   }
 
+  if (typeof data.hasUncachedTitles === 'boolean') {
+    hasUncachedTitles = data.hasUncachedTitles;
+  }
   if (Array.isArray(data.recentConversations)) {
     recentConversationsCache = data.recentConversations;
   }
@@ -873,6 +888,25 @@ els.switcherList.addEventListener('click', (e) => {
   const action = btn.getAttribute('data-action');
   const convId = btn.getAttribute('data-conv-id');
 
+  if (action === 'sync-titles') {
+    isSwitcherOpen = false;
+    syncSwitcherUI();
+    app
+      .sendMessage({
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: '请同步 Context Meter 的侧边栏会话标题和项目分组缓存',
+          },
+        ],
+      })
+      .catch((err) => {
+        showError(`触发同步失败: ${err?.message || err}`);
+      });
+    return;
+  }
+
   if (action === 'follow') {
     isLocked = false;
     lockedConversationId = '';
@@ -975,6 +1009,8 @@ async function init() {
   syncSwitcherUI();
   try {
     await app.connect();
+    const caps = app.getHostCapabilities();
+    canSendMessage = Boolean(caps?.message);
     const ctx = app.getHostContext();
     if (ctx?.theme) applyDocumentTheme(ctx.theme);
     if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);

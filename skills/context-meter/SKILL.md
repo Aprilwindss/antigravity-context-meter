@@ -41,3 +41,18 @@ conversations each track their own context independently.
 
 When replying, keep your summary brief — the interactive MCP App UI already
 displays the live gauge, session lock pill, and expandable per-turn details.
+
+## Syncing official sidebar titles & project groups
+
+Antigravity injects `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` into
+agent shell commands, not into MCP server or hook subprocesses. Project
+grouping works automatically from local project configs and transcript paths,
+but if the user asks to sync exact sidebar titles (or clicks "同步官方侧边栏标题"
+in the UI):
+
+1. Run the plugin's sync script using `run_command` (retry outside sandbox if
+   localhost HTTP to `ANTIGRAVITY_LS_ADDRESS` is blocked by the sandbox):
+   - macOS / Linux: `node ~/.gemini/config/plugins/context-meter/dist/sync-hook.mjs --manual`
+   - Windows PowerShell: `node "$env:USERPROFILE\.gemini\config\plugins\context-meter\dist\sync-hook.mjs" --manual`
+2. Call `open_context_meter` (passing `conversation_id`) so the open panel
+   refreshes immediately with the exact sidebar titles.
