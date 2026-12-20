@@ -4,12 +4,15 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 
-const app = new App({ name: 'Context Meter', version: '0.3.0' }, {});
+const app = new App({ name: 'Context Meter', version: '0.3.2' }, {});
 
 let currentData = null;
 let recentConversationsCache = [];
 let groupedConversationsCache = { projects: [], conversations: [] };
 let hasUncachedTitles = false;
+let sidecarSyncState = { active: false, hasCredentials: false, lastSyncAt: null, pending: false };
+let pendingSyncFollowUpTimer = null;
+let pendingSyncRetries = 0;
 let canSendMessage = false;
 let lockedConversationId = '';
 let isLocked = false;
@@ -355,15 +358,23 @@ function renderSwitcherList(grouped, fallbackList, activeId) {
   }
 
   const followActiveClass = !isLocked ? 'active' : '';
-  const syncRow =
-    hasUncachedTitles && canSendMessage
-      ? `
-        <button type="button" class="switcher-item switcher-follow-btn" data-action="sync-titles" title="调用当前会话的 Agent 通过官方 ConversationService 拉取精确侧边栏标题与项目归属">
-          <span class="switcher-item-title">✨ 同步官方侧边栏标题</span>
-          <span class="switcher-time">一键</span>
-        </button>
-      `
-      : '';
+  const sidecarWorking = Boolean(sidecarSyncState.active && sidecarSyncState.hasCredentials);
+  let syncRow = '';
+  if (sidecarWorking && (sidecarSyncState.pending || hasUncachedTitles)) {
+    syncRow = `
+      <div class="switcher-item switcher-follow-btn" style="cursor: default; opacity: 0.78;">
+        <span class="switcher-item-title">⏳ 正在后台同步官方侧边栏标题…</span>
+        <span class="switcher-time">自动</span>
+      </div>
+    `;
+  } else if (!sidecarWorking && hasUncachedTitles && canSendMessage) {
+    syncRow = `
+      <button type="button" class="switcher-item switcher-follow-btn" data-action="sync-titles" title="后台同步服务未就绪，可手动调用当前会话 Agent 拉取精确侧边栏标题">
+        <span class="switcher-item-title">✨ 同步官方侧边栏标题</span>
+        <span class="switcher-time">手动</span>
+      </button>
+    `;
+  }
   html += `
     <div class="switcher-footer">
       <button type="button" class="switcher-item switcher-follow-btn ${followActiveClass}" data-action="follow">
@@ -627,6 +638,34 @@ function render(data, { fromToolPush = false } = {}) {
   if (typeof data.hasUncachedTitles === 'boolean') {
     hasUncachedTitles = data.hasUncachedTitles;
   }
+  if (data.sidecarSync && typeof data.sidecarSync === 'object') {
+    sidecarSyncState = {
+      active: Boolean(data.sidecarSync.active),
+      hasCredentials: Boolean(data.sidecarSync.hasCredentials),
+      lastSyncAt: data.sidecarSync.lastSyncAt || null,
+      pending: Boolean(data.sidecarSync.pending),
+    };
+  }
+  if (fromToolPush) {
+    pendingSyncRetries = 0;
+  }
+  if (
+    sidecarSyncState.active &&
+    sidecarSyncState.hasCredentials &&
+    (sidecarSyncState.pending || hasUncachedTitles) &&
+    pendingSyncRetries < 2
+  ) {
+    if (!pendingSyncFollowUpTimer) {
+      pendingSyncRetries += 1;
+      pendingSyncFollowUpTimer = setTimeout(() => {
+        pendingSyncFollowUpTimer = null;
+        fetchUsage({ includeRecent: true, silent: true, force: false });
+      }, 950);
+    }
+  } else if (!hasUncachedTitles && !sidecarSyncState.pending && pendingSyncFollowUpTimer) {
+    clearTimeout(pendingSyncFollowUpTimer);
+    pendingSyncFollowUpTimer = null;
+  }
   if (Array.isArray(data.recentConversations)) {
     recentConversationsCache = data.recentConversations;
   }
@@ -786,7 +825,12 @@ async function invokeRefreshTool(args) {
   }
 }
 
-async function fetchUsage({ includeRecent = true, silent = false, force = false } = {}) {
+async function fetchUsage({
+  includeRecent = true,
+  silent = false,
+  force = false,
+  syncSidebar = false,
+} = {}) {
   if (!force && inFlightCount > 0) return;
 
   const seq = ++latestRequestSeq;
@@ -799,6 +843,9 @@ async function fetchUsage({ includeRecent = true, silent = false, force = false 
       follow_latest: !isLocked,
       sweet_spot_tokens: selectedSweetSpot,
     };
+    if (syncSidebar) {
+      args.sync_sidebar = true;
+    }
     if (isLocked && lockedConversationId) {
       args.conversation_id = lockedConversationId;
     }
@@ -833,7 +880,8 @@ function toggleSwitcher() {
   isSwitcherOpen = !isSwitcherOpen;
   syncSwitcherUI();
   if (isSwitcherOpen) {
-    fetchUsage({ includeRecent: true, silent: true, force: true });
+    pendingSyncRetries = 0;
+    fetchUsage({ includeRecent: true, silent: true, force: true, syncSidebar: true });
     setTimeout(() => els.switcherSearch.focus(), 20);
   }
 }
@@ -946,7 +994,8 @@ els.expandBtn.addEventListener('click', () => {
 });
 
 els.refreshBtn.addEventListener('click', () => {
-  fetchUsage({ includeRecent: true, silent: false, force: true });
+  pendingSyncRetries = 0;
+  fetchUsage({ includeRecent: true, silent: false, force: true, syncSidebar: true });
 });
 
 els.copyCompactBtn.addEventListener('click', async () => {
@@ -1021,7 +1070,7 @@ async function init() {
 
     setTimeout(() => {
       if (!currentData) {
-        fetchUsage({ includeRecent: true, silent: false, force: true });
+        fetchUsage({ includeRecent: true, silent: false, force: true, syncSidebar: true });
       }
     }, 300);
   } catch (err) {

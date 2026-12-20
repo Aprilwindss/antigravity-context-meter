@@ -3,7 +3,24 @@ import os from 'node:os';
 import path from 'node:path';
 
 export function getAppDataDir() {
-  return process.env.ANTIGRAVITY_DATA_DIR || path.join(os.homedir(), '.gemini', 'antigravity');
+  if (process.env.ANTIGRAVITY_DATA_DIR) {
+    return process.env.ANTIGRAVITY_DATA_DIR;
+  }
+  const sidecarAppData = process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR;
+  if (sidecarAppData && path.isAbsolute(sidecarAppData)) {
+    return sidecarAppData;
+  }
+  const execDataDir = process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR;
+  if (execDataDir && path.isAbsolute(execDataDir)) {
+    let cur = execDataDir;
+    while (cur && cur !== path.dirname(cur)) {
+      if (path.basename(cur) === 'sidecar_data') {
+        return path.dirname(cur);
+      }
+      cur = path.dirname(cur);
+    }
+  }
+  return path.join(os.homedir(), '.gemini', 'antigravity');
 }
 
 export function getConfigDir() {

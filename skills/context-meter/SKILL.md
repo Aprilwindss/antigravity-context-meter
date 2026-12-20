@@ -44,11 +44,15 @@ displays the live gauge, session lock pill, and expandable per-turn details.
 
 ## Syncing official sidebar titles & project groups
 
-Antigravity injects `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` into
-agent shell commands, not into MCP server or hook subprocesses. Project
-grouping works automatically from local project configs and transcript paths,
-but if the user asks to sync exact sidebar titles (or clicks "同步官方侧边栏标题"
-in the UI):
+Context Meter bundles a lightweight read-only background sidecar
+(`sidecars/sidebar-sync`) that automatically syncs exact sidebar titles and
+project groups via Antigravity's official `ConversationService/ListConversations`
+API whenever you open Context Meter or expand the session switcher — no manual
+clicks or agent turns required.
+
+Only if the background sidecar is unavailable in the user's host environment
+(e.g., non-sidecar CLI surface) and the user manually asks to sync exact sidebar
+titles:
 
 1. Run the plugin's sync script using `run_command` (retry outside sandbox if
    localhost HTTP to `ANTIGRAVITY_LS_ADDRESS` is blocked by the sandbox):

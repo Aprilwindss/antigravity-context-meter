@@ -7,8 +7,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
+const sidecarDir = path.join(rootDir, 'sidecars', 'sidebar-sync');
 
 fs.mkdirSync(distDir, { recursive: true });
+fs.mkdirSync(sidecarDir, { recursive: true });
 
 // 1. Bundle MCP server into a single self-contained ESM file (dist/server.mjs)
 await esbuild.build({
@@ -37,6 +39,18 @@ await esbuild.build({
   minify: true,
 });
 
+// 1c. Bundle background sidebar-sync sidecar (sidecars/sidebar-sync/main.mjs)
+await esbuild.build({
+  absWorkingDir: rootDir,
+  entryPoints: [path.join(rootDir, 'src', 'sync-sidecar.mjs')],
+  outfile: path.join(sidecarDir, 'main.mjs'),
+  bundle: true,
+  platform: 'node',
+  target: 'node18',
+  format: 'esm',
+  minify: true,
+});
+
 // 2. Bundle MCP App frontend JS and inline into a single self-contained HTML (dist/app.html)
 const appResult = await esbuild.build({
   absWorkingDir: rootDir,
@@ -57,4 +71,6 @@ const templateHtml = fs
 const finalHtml = templateHtml.replace('/* __APP_BUNDLE__ */', () => bundledJs);
 fs.writeFileSync(path.join(distDir, 'app.html'), finalHtml, 'utf8');
 
-console.log('[build] Generated dist/server.mjs, dist/sync-hook.mjs, and dist/app.html');
+console.log(
+  '[build] Generated dist/server.mjs, dist/sync-hook.mjs, sidecars/sidebar-sync/main.mjs, and dist/app.html',
+);

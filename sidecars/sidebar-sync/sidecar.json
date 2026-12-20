@@ -1,0 +1,7 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "Context Meter Sidebar Sync",
+  "description": "Silently syncs official Antigravity sidebar conversation titles and project groups into local plugin cache."
+}

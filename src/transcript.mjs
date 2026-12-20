@@ -64,14 +64,21 @@ export function loadProjectNameMap() {
 }
 
 /**
- * Load cached sidebar metadata written by the plugin's sync hook.
+ * Load cached sidebar metadata written by the plugin's background sidecar / sync hook.
  */
 function loadCachedSidebarMetadata() {
   const map = new Map();
+  let syncedAtMs = 0;
+  let syncedViaService = false;
   const cachePath = path.join(getPluginDataDir(), 'sidebar-cache.json');
-  if (!fs.existsSync(cachePath)) return map;
+  if (!fs.existsSync(cachePath)) {
+    return { map, syncedAtMs, syncedViaService };
+  }
   try {
+    const stat = fs.statSync(cachePath);
     const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    syncedAtMs = parsed?.syncedAt ? Date.parse(parsed.syncedAt) || stat.mtimeMs : stat.mtimeMs;
+    syncedViaService = Boolean(parsed?.syncedViaService);
     const convs = parsed?.conversations || {};
     for (const [id, entry] of Object.entries(convs)) {
       if (!entry || typeof entry !== 'object') continue;
@@ -82,6 +89,7 @@ function loadCachedSidebarMetadata() {
         projectId: entry.projectId || null,
         projectResolved: Boolean(entry.projectResolved || entry.projectId),
         hasOfficialTitle: Boolean(entry.hasOfficialTitle || entry.title),
+        archived: Boolean(entry.archived),
         updateTime: entry.updateTime || null,
         runState: entry.runState || null,
       });
@@ -89,22 +97,25 @@ function loadCachedSidebarMetadata() {
   } catch {
     // ignore corrupted cache
   }
-  return map;
+  return { map, syncedAtMs, syncedViaService };
 }
 
 /**
  * Fetch sidebar conversation metadata (exact titles, summaries, projectId, updateTime)
  * from Antigravity's documented ConversationService API when available, merged with
- * the plugin hook's local sidebar-cache.json.
+ * the plugin sidecar / hook local sidebar-cache.json.
  */
 export async function fetchConversationMetadataMap(pageSize = 50) {
-  const map = loadCachedSidebarMetadata();
+  const cached = loadCachedSidebarMetadata();
+  const map = cached.map;
+  let syncedAtMs = cached.syncedAtMs;
+  let syncedViaService = cached.syncedViaService;
   let source = map.size > 0 ? 'hook-cache' : 'local-only';
 
   const addr = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
   if (!addr || !csrf) {
-    return { map, source };
+    return { map, source, syncedAtMs, syncedViaService };
   }
 
   const controller = new AbortController();
@@ -120,12 +131,12 @@ export async function fetchConversationMetadataMap(pageSize = 50) {
           'Connect-Protocol-Version': '1',
           'x-antigravity-csrf-token': csrf,
         },
-        body: JSON.stringify({ pageSize, includeArchived: false }),
+        body: JSON.stringify({ pageSize, includeArchived: true }),
         signal: controller.signal,
       },
     );
     if (!res.ok) {
-      return { map, source };
+      return { map, source, syncedAtMs, syncedViaService };
     }
     const data = await res.json();
     const list = Array.isArray(data?.conversations) ? data.conversations : [];
@@ -143,13 +154,14 @@ export async function fetchConversationMetadataMap(pageSize = 50) {
         projectId,
         projectResolved: true,
         hasOfficialTitle: Boolean(title || summary),
+        archived: Boolean(c.annotations?.archived),
         updateTime: c.state?.updateTime || c.metadata?.createTime || null,
         runState: c.state?.runState || null,
       });
     }
-    return { map, source: 'conversation-service' };
+    return { map, source: 'conversation-service', syncedAtMs: Date.now(), syncedViaService: true };
   } catch {
-    return { map, source };
+    return { map, source, syncedAtMs, syncedViaService };
   } finally {
     clearTimeout(timer);
   }
@@ -225,7 +237,10 @@ export async function listRecentConversations(limit = 30) {
     };
   }
 
-  const [{ map: metaMap, source: metadataSource }, projectsCatalog] = await Promise.all([
+  const [
+    { map: metaMap, source: metadataSource, syncedAtMs: cacheSyncedAtMs, syncedViaService },
+    projectsCatalog,
+  ] = await Promise.all([
     fetchConversationMetadataMap(Math.max(limit, 50)),
     Promise.resolve(loadProjectsCatalog()),
   ]);
@@ -242,6 +257,7 @@ export async function listRecentConversations(limit = 30) {
       candidates.push({
         id: entry.name,
         transcriptPath,
+        transcriptMtimeMs: stat.mtimeMs,
         sortMs,
         updatedAt,
         meta,
@@ -278,7 +294,9 @@ export async function listRecentConversations(limit = 30) {
     }
 
     const hasOfficialTitle = Boolean(item.meta?.hasOfficialTitle && item.meta?.title);
-    if (!hasOfficialTitle) {
+    // Only flag as needing sync if we have never synced via ConversationService, or
+    // this conversation's transcript was updated after the last ConversationService sync.
+    if (!hasOfficialTitle && (!syncedViaService || item.transcriptMtimeMs > cacheSyncedAtMs)) {
       missingOfficialTitleCount += 1;
     }
 

@@ -1,10 +1,14 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   getPluginDataDir,
   loadProjectsCatalog,
   matchWorkspacePathToProject,
 } from './projects.mjs';
+import {
+  atomicWriteJson,
+  fetchConversationsViaService,
+  getSidebarCachePath,
+  readSidebarCacheInfo,
+} from './sidebar-sync.mjs';
 
 async function readStdinJson(timeoutMs = 200) {
   if (process.stdin.isTTY) return null;
@@ -39,37 +43,6 @@ async function readStdinJson(timeoutMs = 200) {
   });
 }
 
-async function fetchFromConversationService() {
-  const addr = process.env.ANTIGRAVITY_LS_ADDRESS;
-  const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
-  if (!addr || !csrf) return null;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2000);
-  try {
-    const res = await fetch(
-      `http://${addr}/product.v1.ConversationService/ListConversations`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Connect-Protocol-Version': '1',
-          'x-antigravity-csrf-token': csrf,
-        },
-        body: JSON.stringify({ pageSize: 100, includeArchived: false }),
-        signal: controller.signal,
-      },
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return Array.isArray(data?.conversations) ? data.conversations : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function main() {
   const isManual = process.argv.includes('--manual');
   const payload = isManual ? null : await readStdinJson(150);
@@ -82,24 +55,10 @@ async function main() {
     }
   }
 
-  const dataDir = getPluginDataDir();
-  const cachePath = path.join(dataDir, 'sidebar-cache.json');
-
-  let existing = {};
-  let lastSyncedMs = 0;
-  try {
-    if (fs.existsSync(cachePath)) {
-      const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-      if (parsed && typeof parsed.conversations === 'object') {
-        existing = parsed.conversations;
-      }
-      if (parsed?.syncedAt) {
-        lastSyncedMs = Date.parse(parsed.syncedAt) || 0;
-      }
-    }
-  } catch {
-    existing = {};
-  }
+  const cachePath = getSidebarCachePath();
+  const cacheInfo = readSidebarCacheInfo();
+  const existing = { ...cacheInfo.conversations };
+  const lastSyncedMs = cacheInfo.syncedAtMs || 0;
 
   // Debounce PreInvocation syncs to at most once every 10 seconds
   if (
@@ -116,10 +75,10 @@ async function main() {
   let syncedViaService = false;
 
   // 1. Primary: sync full sidebar metadata from documented ConversationService API
-  const liveList = await fetchFromConversationService();
-  if (Array.isArray(liveList)) {
+  const svc = await fetchConversationsViaService({ pageSize: 100, maxPages: 2, timeoutMs: 2000 });
+  if (svc.ok && Array.isArray(svc.conversations)) {
     syncedViaService = true;
-    for (const c of liveList) {
+    for (const c of svc.conversations) {
       if (!c?.id) continue;
       const rawProjectId = c.metadata?.projectId || '';
       const projectId =
@@ -178,26 +137,12 @@ async function main() {
   }
 
   if (updated) {
-    try {
-      fs.mkdirSync(dataDir, { recursive: true });
-      const tmpPath = `${cachePath}.${process.pid}.tmp`;
-      fs.writeFileSync(
-        tmpPath,
-        JSON.stringify(
-          {
-            syncedAt: new Date().toISOString(),
-            syncedViaService,
-            conversations: existing,
-          },
-          null,
-          2,
-        ),
-        'utf8',
-      );
-      fs.renameSync(tmpPath, cachePath);
-    } catch {
-      // Never fail hook execution
-    }
+    atomicWriteJson(cachePath, {
+      syncedAt: new Date().toISOString(),
+      syncedViaService: syncedViaService || cacheInfo.syncedViaService,
+      syncedBy: isManual ? 'manual' : 'hook',
+      conversations: existing,
+    });
   }
 
   if (isManual) {

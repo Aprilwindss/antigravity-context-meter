@@ -1,7 +1,7 @@
 {
   "name": "context-meter",
   "displayName": "Context Meter",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Per-conversation Context Meter for Antigravity: live t/s token speed, sweet-spot marker, burn-rate runway, tool attribution breakdown, cache break diagnostics, sidebar-grouped searchable session drawer, and persistent preferences.",
   "author": {
     "name": "Aprilwindss",

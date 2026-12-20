@@ -10,7 +10,7 @@ const rootDir = path.resolve(__dirname, '..');
 const targetDir = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'context-meter');
 
 const filesToCopy = ['plugin.json', 'mcp_config.json', 'hooks.json', 'README.md'];
-const dirsToCopy = ['assets', 'skills', 'dist'];
+const dirsToCopy = ['assets', 'skills', 'dist', 'sidecars'];
 
 if (!fs.existsSync(path.join(rootDir, 'dist', 'server.mjs'))) {
   console.error('[install:local] dist/server.mjs not found. Run "npm run build" first.');

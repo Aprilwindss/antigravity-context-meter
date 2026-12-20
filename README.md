@@ -46,7 +46,7 @@ agy plugin install https://github.com/Aprilwindss/antigravity-context-meter
 
 ## 功能特性
 
-- **1:1 复刻左侧边栏的会话切换抽屉**：支持 `Projects`（项目文件夹可折叠/展开）与 `Conversations` 分组、侧边栏真实标题与相对时间（`now` / `5m` / `1h` / `21h`）、本地关键词搜索；内置 `SessionStart` / `PreInvocation`（10s 防抖）/ `Stop` 钩子自动同步标题与项目归属。
+- **1:1 复刻左侧边栏的会话切换抽屉**：支持 `Projects`（项目文件夹可折叠/展开）与 `Conversations` 分组、侧边栏真实标题与相对时间（`now` / `5m` / `1h` / `21h`）、本地关键词搜索；内置轻量只读后台 Sidecar（`sidecars/sidebar-sync`），打开面板或展开会话列表时自动在后台静默同步官方侧边栏标题与项目归属（零 Token 消耗、无需手动点击）。
 - **单会话独立锁定（Per-Conversation Lock）**：通过对话调用 `open_context_meter` 时自动锁定当前 `conversation_id`，多开会话互不串台；随时可切换「🔒 锁定本会话 / 🔄 跟随活跃会话」。
 - **实时 Token 生成速率（`t/s`）**：类似网速表，展示最新轮 `t/s`、近 5 轮均速、全程均速、峰值速率，以及按模型拆分的平均输出速度。
 - **有效上下文甜点区标记线（默认 200K，可调）**：在进度条上标出质量甜点区位置（支持 `128K / 200K / 300K / 500K / 关闭`），超过甜点区或 75% 时自动提示并提供一键 **复制 `/compact`** 按钮。
@@ -69,7 +69,7 @@ agy plugin install https://github.com/Aprilwindss/antigravity-context-meter
 ## 数据来源（只读）
 
 - 本地会话日志：`~/.gemini/antigravity/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
-- 侧边栏标题与项目分组：通过官方 `ConversationService/ListConversations`（由插件 `hooks.json` 自动同步到 `${PLUGIN_DATA}/sidebar-cache.json`）结合 `~/.gemini/config/projects/*.json`
+- 侧边栏标题与项目分组：通过官方 `ConversationService/ListConversations`（由插件内置只读后台 Sidecar `sidecars/sidebar-sync` 自动同步到 `${PLUGIN_DATA}/sidebar-cache.json`，并辅以 `hooks.json` 与路径推断兜底）结合 `~/.gemini/config/projects/*.json`
 - 个人偏好持久化：`${PLUGIN_DATA}/settings.json`
 
 ---
@@ -86,7 +86,7 @@ npm run build
 npm run install:local
 ```
 
-> 修改源码后请务必运行 `npm run build` 更新 `dist/` 再提交，以确保终端用户可以直接免编译安装。
+> 修改源码后请务必运行 `npm run build` 更新 `dist/` 与 `sidecars/sidebar-sync/main.mjs` 再提交，以确保终端用户可以直接免编译安装。
 
 ---
 

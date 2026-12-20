@@ -4,11 +4,21 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   extractResourceFolderUris,
+  getAppDataDir,
   inferProjectFromTranscriptText,
   loadProjectsCatalog,
   matchWorkspacePathToProject,
   normalizeFolderPath,
 } from '../src/projects.mjs';
+import {
+  atomicWriteJson,
+  getSidebarCachePath,
+  readSidebarCacheInfo,
+  readSidecarStatus,
+  requestBackgroundSync,
+  waitForCacheUpdate,
+  writeSidecarStatus,
+} from '../src/sidebar-sync.mjs';
 
 // 1. normalizeFolderPath across Windows / POSIX / URL encoding
 assert.equal(
@@ -108,7 +118,66 @@ try {
   });
   assert.equal(inferProjectFromTranscriptText(fakeTranscriptBoundary, catalog), null);
 
-  console.log('[test-projects] All project resolution & inference tests passed!');
+  // 5. Sidecar appData resolution + trigger/cache-wait protocol
+  const fakeAppData = path.join(tmpDir, 'fake-app-data');
+  const fakeExecData = path.join(fakeAppData, 'sidecar_data', 'context-meter', 'sidebar-sync', 'data');
+  const prevEnv = {
+    ANTIGRAVITY_DATA_DIR: process.env.ANTIGRAVITY_DATA_DIR,
+    ANTIGRAVITY_SIDECAR_APP_DATA_DIR: process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR,
+    ANTIGRAVITY_EXECUTABLE_DATA_DIR: process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR,
+    CONTEXT_METER_DATA_DIR: process.env.CONTEXT_METER_DATA_DIR,
+  };
+  try {
+    delete process.env.ANTIGRAVITY_DATA_DIR;
+    delete process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR;
+    process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR = fakeExecData;
+    assert.equal(getAppDataDir(), fakeAppData);
+
+    process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR = fakeAppData;
+    assert.equal(getAppDataDir(), fakeAppData);
+
+    const fakePluginData = path.join(tmpDir, 'plugin-data');
+    process.env.CONTEXT_METER_DATA_DIR = fakePluginData;
+
+    assert.equal(readSidecarStatus().active, false);
+    writeSidecarStatus({
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      lastHeartbeatAt: new Date().toISOString(),
+      lastSyncAt: new Date().toISOString(),
+      lastError: null,
+      hasCredentials: true,
+    });
+    const status = readSidecarStatus();
+    assert.equal(status.active, true);
+    assert.equal(status.hasCredentials, true);
+
+    assert.equal(requestBackgroundSync('unit-test', { force: true }), true);
+    const cacheBefore = readSidebarCacheInfo();
+    assert.equal(cacheBefore.exists, false);
+
+    setTimeout(() => {
+      atomicWriteJson(getSidebarCachePath(), {
+        syncedAt: new Date().toISOString(),
+        syncedViaService: true,
+        syncedBy: 'sidecar',
+        conversations: { 'conv-1': { id: 'conv-1', title: 'Official Title', hasOfficialTitle: true } },
+      });
+    }, 60);
+
+    const updated = await waitForCacheUpdate(cacheBefore.mtimeMs, 600, 25);
+    assert.equal(updated, true);
+    const cacheAfter = readSidebarCacheInfo();
+    assert.equal(cacheAfter.exists, true);
+    assert.equal(cacheAfter.conversations['conv-1']?.title, 'Official Title');
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  console.log('[test-projects] All project resolution, inference & sidecar-sync tests passed!');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

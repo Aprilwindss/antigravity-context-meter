@@ -11,6 +11,12 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { getContextUsage, listRecentConversations } from './transcript.mjs';
 import { loadSettings, saveSettings } from './settings.mjs';
+import {
+  readSidebarCacheInfo,
+  readSidecarStatus,
+  requestBackgroundSync,
+  waitForCacheUpdate,
+} from './sidebar-sync.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -92,7 +98,7 @@ function buildTextSummary(data) {
 const server = new Server(
   {
     name: 'antigravity-context-meter',
-    version: '0.3.0',
+    version: '0.3.2',
   },
   {
     capabilities: {
@@ -187,6 +193,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             sweet_spot_tokens: { type: 'number' },
             include_recent: { type: 'boolean' },
             follow_latest: { type: 'boolean' },
+            sync_sidebar: { type: 'boolean' },
           },
         },
         _meta: {
@@ -244,6 +251,31 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   if (name === 'open_context_meter' || name === 'get_context_usage' || name === 'app_refresh_usage') {
     const settings = loadSettings();
     const isLightRefresh = name === 'app_refresh_usage' && args.include_recent === false;
+    const isEntryOpen = name === 'open_context_meter' || name === 'get_context_usage';
+    const explicitSidebarSync = args.sync_sidebar === true;
+
+    const sidecarStatus = readSidecarStatus();
+    const cacheBefore = readSidebarCacheInfo();
+    const cacheAgeMs = cacheBefore.syncedAtMs ? Date.now() - cacheBefore.syncedAtMs : Infinity;
+
+    let triggeredSync = false;
+    let cacheUpdated = false;
+    const shouldTriggerBefore =
+      !isLightRefresh &&
+      (explicitSidebarSync ||
+        (isEntryOpen && (!cacheBefore.exists || cacheAgeMs > 8_000)) ||
+        (!isEntryOpen && (!cacheBefore.exists || cacheAgeMs > 25_000)));
+
+    if (shouldTriggerBefore) {
+      triggeredSync = requestBackgroundSync(explicitSidebarSync ? 'drawer-open' : name, {
+        minIntervalMs: explicitSidebarSync || isEntryOpen ? 2_000 : 8_000,
+        force: explicitSidebarSync,
+      });
+      if (triggeredSync && sidecarStatus.active && sidecarStatus.hasCredentials) {
+        cacheUpdated = await waitForCacheUpdate(cacheBefore.mtimeMs, isEntryOpen ? 450 : 350);
+      }
+    }
+
     const effectiveLimit =
       typeof args.context_limit === 'number' && args.context_limit > 0
         ? args.context_limit
@@ -255,7 +287,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         ? args.sweet_spot_tokens
         : settings.sweetSpotTokens;
 
-    const data = await getContextUsage({
+    const usageQuery = {
       conversationId: typeof args.conversation_id === 'string' && args.conversation_id ? args.conversation_id : undefined,
       contextLimit: effectiveLimit,
       sweetSpotTokens: effectiveSweetSpot,
@@ -269,7 +301,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               ? 'expanded'
               : 'compact',
       followLatest: args.follow_latest === true,
-    });
+    };
+
+    let data = await getContextUsage(usageQuery);
+
+    // If new conversations appeared since the last sync, wake the background sidecar
+    // immediately and briefly wait once so the user gets official titles automatically.
+    if (!isLightRefresh && data.hasUncachedTitles && !triggeredSync) {
+      const mtimeSnap = readSidebarCacheInfo().mtimeMs;
+      triggeredSync = requestBackgroundSync('uncached-titles', { minIntervalMs: 3_000 });
+      if (triggeredSync && sidecarStatus.active && sidecarStatus.hasCredentials) {
+        cacheUpdated = await waitForCacheUpdate(mtimeSnap, 400);
+        if (cacheUpdated) {
+          data = await getContextUsage(usageQuery);
+        }
+      }
+    }
 
     return {
       content: [
@@ -281,6 +328,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       structuredContent: {
         ...data,
         settings,
+        sidecarSync: {
+          active: sidecarStatus.active,
+          hasCredentials: sidecarStatus.hasCredentials,
+          lastSyncAt: sidecarStatus.lastSyncAt,
+          pending: Boolean(triggeredSync && !cacheUpdated && sidecarStatus.active),
+        },
       },
     };
   }
